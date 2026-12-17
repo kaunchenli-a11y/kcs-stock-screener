@@ -181,11 +181,13 @@ def hot_from_posts(posts, rows):
     codes = {r['code'] for r in rows}
     names = sorted([(r['name'], r['code']) for r in rows if r['name'] and len(r['name']) >= 2 and r['name'] not in STOP],
                    key=lambda x: -len(x[0]))
+    # 標題中與發文日期相同的四位數（如 1216 代表 12/16）視為日期，不當股票代號
+    dates = {p['d'].replace('/', '').strip().zfill(4) for p in posts if p['d']}
     H = {}
     for p in posts:
         hit = set()
         for c in re.findall(r'(?<!\d)\d{4}(?!\d)', p['t']):
-            if c in codes and not re.match(r'^20(1[5-9]|2\d|30)$', c):
+            if c in codes and c not in dates and not re.match(r'^20(1[5-9]|2\d|30)$', c):
                 hit.add(c)
         rest = p['t']
         for n, c in names:
