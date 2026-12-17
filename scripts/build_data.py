@@ -30,7 +30,7 @@ if hasattr(ssl, 'VERIFY_X509_STRICT'):
     CTX.verify_flags &= ~ssl.VERIFY_X509_STRICT
 
 
-def http(url, data=None, headers=None, timeout=120, tries=3):
+def http(url, data=None, headers=None, timeout=120, tries=5):
     h = {'User-Agent': UA}
     h.update(headers or {})
     last = None
@@ -41,7 +41,8 @@ def http(url, data=None, headers=None, timeout=120, tries=3):
                 return r.read().decode('utf-8', 'replace')
         except Exception as e:  # noqa: BLE001
             last = e
-            time.sleep(2 * (i + 1))
+            if i < tries - 1:
+                time.sleep(min(60, 8 * (i + 1)))
     raise RuntimeError(f'{url} 失敗：{last}')
 
 
@@ -224,6 +225,7 @@ def main():
     for k, u in SRC.items():
         print('下載', k, flush=True)
         raw[k] = json.loads(http(u))
+        time.sleep(1.5)
     rows = build('上市', raw['tw_q'], raw['tw_pe'], raw['tw_f'], raw['tw_bs'], raw['tw_is'],
                  {'code': 'Code', 'close': 'ClosingPrice', 'tv': 'TradeValue', 'per': 'PEratio', 'pb': 'PBratio',
                   'eps': '基本每股盈餘(元)', 'name': '公司名稱', 'fcode': '公司代號', 'sname': 'Name'})
