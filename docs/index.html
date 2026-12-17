@@ -1,0 +1,445 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; manifest-src 'self'; worker-src 'self'; connect-src 'self'">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#b8f5d0">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="估值篩選">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="icon" href="icon-192.png">
+<title>台股財報估值篩選</title>
+<meta name="claude:search" content="A desktop stock screener for Taiwan listed and OTC stocks that downloads the latest TWSE and TPEx open data each time it opens. It estimates full-year EPS from the latest quarterly report, computes pessimistic, neutral and optimistic fair prices from P/E and P/B multiples, and lists stocks trading below them with quality filters. Black and white table with a mint summary band, sortable columns, search and adjustable thresholds.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0d0f0e);--ink:light-dark(#0d0f0e,#f2f5f3);--mute:light-dark(#5b625e,#a3aba6);--line:light-dark(#e3e6e4,#262a28);--mint:light-dark(#b8f5d0,#b8f5d0);--mintink:#0d0f0e;--up:light-dark(#0a7a3b,#6ee7a0);--dn:light-dark(#b42318,#ff8a80)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,"Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif;overflow-x:clip}
+h1,h2,.big{font-family:"Space Grotesk",Inter,"Noto Sans TC",sans-serif}
+button,input,select{font:inherit;font-size:16px;color:inherit}
+button{min-height:40px;padding:0 16px;border:1.5px solid var(--ink);background:var(--bg);border-radius:8px;cursor:pointer;font-weight:600}
+button.on,button.pri{background:var(--ink);color:var(--bg)}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #3ccf7f;outline-offset:2px}
+.wrap{max-width:1400px;margin:0 auto;padding:0 20px}
+.scroll{overflow-x:auto}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{background:var(--mint);color:var(--mintink);app-region:drag}
+header .wrap{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,2fr);gap:24px;padding-top:40px;padding-bottom:28px;align-items:end}
+header h1{font-size:clamp(28px,4vw,44px);line-height:1.05;margin:0 0 8px}
+header p{margin:0;font-size:14px;opacity:.8}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.stat{border-top:2px solid var(--mintink);padding-top:8px}
+.stat .big{font-size:clamp(30px,4.5vw,52px);font-weight:700;line-height:1}
+.stat span{font-size:13px}
+header button{border-color:var(--mintink);color:var(--mintink);background:transparent;app-region:no-drag}
+header button.pri{background:var(--mintink);color:var(--mint)}
+#status{font-size:13px;margin-top:10px;min-height:20px}
+@media(max-width:760px){header .wrap{grid-template-columns:1fr}}
+</style>
+<header><div class="wrap">
+  <div>
+    <h1>台股財報估值篩選</h1>
+    <p id="dates">上市＋上櫃｜開啟時自動抓證交所、櫃買中心最新資料</p>
+    <p style="font-size:12px;margin-top:4px">依公開資料以固定公式計算，僅供研究參考，不構成任何投資建議或推介。</p>
+    <div style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap">
+      <button class="pri" id="refresh">重新整理</button>
+            <button id="copy">複製目前清單</button>
+    </div>
+    <div id="status"></div>
+  </div>
+  <div class="stats">
+    <div class="stat"><div class="big" id="sPick">–</div><span>精選（悲觀價以下＋品質條件）</span></div>
+    <div class="stat"><div class="big" id="sPess">–</div><span>低於悲觀價</span></div>
+    <div class="stat"><div class="big" id="sNeu">–</div><span>低於中性價</span></div>
+  </div>
+</div></header>
+
+<style>
+#gate{display:none;padding:48px 0}
+#gate h2{font-size:28px;margin:0 0 12px}
+#gate p{max-width:640px;color:var(--mute)}
+</style>
+<section id="gate"><div class="wrap">
+  <h2 id="gateT">載入中…</h2>
+  <p id="gateP"></p>
+  <div id="gateB"></div>
+</div></section>
+
+<style>
+#main{display:none}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:18px 0 10px}
+.bar input[type=search]{min-height:40px;border:1.5px solid var(--line);border-radius:8px;padding:0 12px;width:220px;background:var(--bg)}
+.bar select{min-height:40px;border:1.5px solid var(--line);border-radius:8px;padding:0 10px;background:var(--bg)}
+.seg{display:flex;gap:0}.seg button{border-radius:0;margin-left:-1.5px}.seg button:first-child{border-radius:8px 0 0 8px;margin:0}.seg button:last-child{border-radius:0 8px 8px 0}
+details.cfg{border:1.5px solid var(--line);border-radius:8px;padding:10px 14px;margin:6px 0 14px}
+details.cfg summary{cursor:pointer;font-weight:600}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px 16px;margin-top:12px}
+.grid label{display:flex;flex-direction:column;font-size:13px;color:var(--mute)}
+.grid input[type=number]{min-height:38px;border:1.5px solid var(--line);border-radius:6px;padding:0 8px;background:var(--bg);color:var(--ink)}
+.grid .chk{flex-direction:row;gap:8px;align-items:center;color:var(--ink)}
+.note{font-size:13px;color:var(--mute);margin:6px 0 0}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+th{position:sticky;top:0;background:var(--bg);text-align:right;font-size:13px;font-weight:600;color:var(--mute);border-bottom:2px solid var(--ink);padding:8px 10px;white-space:nowrap;cursor:pointer;user-select:none}
+th.l,td.l{text-align:left}
+td{text-align:right;padding:7px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+tr:hover td{background:light-dark(#f4fbf7,#141a17)}
+td.code{font-weight:600}
+.disc{font-weight:700;color:var(--up)}
+.tag{display:inline-block;font-size:11px;padding:1px 6px;border-radius:4px;background:var(--mint);color:var(--mintink);margin-left:6px;font-weight:600}
+.warn{color:var(--dn)}
+.tablebox{max-height:70vh;overflow:auto;border:1px solid var(--line);border-radius:8px}
+tr.row{cursor:pointer}tr.det td{white-space:normal;text-align:left;background:light-dark(#f6faf8,#121614);padding:14px 16px}
+.dg{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}.dg ul{margin:6px 0;padding-left:18px}.dg a{color:inherit}
+button.one{min-height:32px;padding:0 10px;font-size:13px}
+footer{padding:24px 0 40px;}
+#cards{display:grid;gap:10px}
+.cd{border:1px solid var(--line);border-radius:10px;padding:10px 12px;cursor:pointer}
+.cd .c1{display:flex;align-items:center;gap:4px}.cd .c1 b{flex:1;font-size:16px}
+.cd .cp{font-variant-numeric:tabular-nums;font-weight:600;white-space:nowrap}
+.cd .c2{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:14px;margin-top:4px}
+.cd .c3{font-size:12px;color:var(--mute);margin-top:4px}
+.cd.open{border-color:var(--ink)}.cdd{margin-top:10px;border-top:1px solid var(--line);padding-top:8px;font-size:14px;cursor:default}
+@media(max-width:760px){
+ header .wrap{padding-top:calc(18px + env(safe-area-inset-top));padding-bottom:16px;gap:14px}
+ header h1{font-size:26px}
+ .stat .big{font-size:28px}.stat span{font-size:11px}
+ .wrap{padding-left:max(14px,env(safe-area-inset-left));padding-right:max(14px,env(safe-area-inset-right))}
+ .seg{overflow-x:auto;flex-wrap:nowrap;width:100%;scrollbar-width:none}.seg button{flex:none;padding:0 12px}
+ .bar select{flex:1}.bar input[type=search]{width:100%}
+ .panels{gap:14px;padding-top:16px}.pn h2{font-size:19px}
+ .legend{font-size:12px}
+ footer{padding-bottom:calc(40px + env(safe-area-inset-bottom))}
+}
+.panels{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:20px;padding:24px 0 8px}
+.pn{border-top:3px solid var(--ink);padding-top:10px}
+.pn h2{font-size:22px;margin:0}
+.pn ol{margin:8px 0 0;padding:0;list-style:none;counter-reset:n}
+.pn li{counter-increment:n;display:grid;grid-template-columns:28px minmax(0,1fr) auto;gap:2px 8px;padding:8px 0;border-bottom:1px solid var(--line);cursor:pointer}
+.pn li::before{content:counter(n);font:700 18px "Space Grotesk",sans-serif;grid-row:span 2}
+.pn li b{font-weight:600}.pn li .r{text-align:right;font-variant-numeric:tabular-nums}
+.pn li .s{grid-column:2/4;font-size:13px;color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pn li .s a{color:inherit}
+.pk{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:4px 10px;padding:8px 0;border-bottom:1px solid var(--line);align-items:center;font-variant-numeric:tabular-nums;cursor:pointer}
+.pk .s{grid-column:1/4;font-size:13px;color:var(--mute)}
+.pk button{min-height:30px;padding:0 8px;font-size:12px;border-width:1px}
+.pos{color:var(--dn)}.neg{color:var(--up)}
+button.pin{min-height:28px;width:28px;padding:0;border:0;background:none;font-size:16px;margin-right:4px}
+button.pin.pinned{color:#d4a500}
+.lt{display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:6px;vertical-align:-1px}
+.lt-g{background:#1a9e55}.lt-y{background:#e0a800}.lt-r{background:#d93025}
+li.mid{color:light-dark(#8a6500,#f0c650)}
+.legend{font-size:13px;color:var(--mute);margin:0 0 10px}
+footer{font-size:13px;color:var(--mute)}
+footer p{max-width:900px}
+</style>
+<section id="main"><div class="wrap">
+  <div class="panels">
+    <div class="pn"><h2>公式排名 Top 5</h2><p class="note">依公式排名：綠燈股中，扣除一次性損益後折價最大者。</p><ol id="top"></ol><p class="note" id="topNote"></p></div>
+    <div class="pn"><h2>PTT 股板討論熱度</h2><p class="note" id="hotNote">更新後自動讀取最近文章標題。</p><ol id="hotL"></ol></div>
+    <div class="pn"><h2>我的釘選</h2><p class="note">在表格點 ☆ 釘選，記下釘選當日價格。</p><div id="pins"></div></div>
+  </div>
+  <div class="bar">
+    <div class="seg" id="views">
+      <button data-v="pick" class="on">精選</button>
+      <button data-v="pess">低於悲觀</button>
+      <button data-v="neu">低於中性</button>
+      <button data-v="ok">通過財報檢查</button>
+      <button data-v="green">綠燈</button>
+      <button data-v="hot">討論熱門</button>
+      <button data-v="pin">釘選</button>
+      <button data-v="all">全部</button>
+    </div>
+    <select id="mkt" aria-label="市場"><option value="">上市＋上櫃</option><option value="上市">上市</option><option value="上櫃">上櫃</option></select>
+    <select id="ind" aria-label="產業"><option value="">全部產業</option></select>
+    <input type="search" id="q" placeholder="搜尋代號或名稱">
+    <span id="cnt" class="note"></span>
+  </div>
+  <p class="legend"><span class="lt lt-g"></span>綠燈：財報已檢查、無任何警示，且股價低於（扣除一次性後的）悲觀價　<span class="lt lt-y"></span>黃燈：有待注意項目或估值普通　<span class="lt lt-r"></span>紅燈：虧損、本業虧損、營業現金流為負、一次性收益過半，或股價高於樂觀價。燈號依固定公式計算，不是投資建議。點任一列看判斷依據。</p>
+  <details class="cfg"><summary>估值與篩選條件（可調整，自動記住）</summary>
+    <div class="grid" id="cfg"></div>
+    <p class="note">全年 EPS 估計 = 今年累計 EPS ＋ 剩餘季度估計；剩餘季度取「去年同期剩餘季度實績」與「今年平均單季 × 剩餘季數」較低者。各情境價格 = max(本益比 × 全年 EPS, 淨值比 × 每股淨值)。</p>
+  </details>
+  <div id="cards"></div>
+  <div class="tablebox scroll" id="tbox"><table>
+    <thead><tr id="hd"></tr></thead>
+    <tbody id="tb"></tbody>
+  </table></div>
+  <p class="note" id="more"></p>
+</div></section>
+
+<footer><div class="wrap">
+  <p>資料來源：臺灣證券交易所 OpenAPI（每日收盤、本益比／淨值比、財報摘要、資產負債表）、證券櫃檯買賣中心 OpenAPI（同類資料）。精選條件會排除營建與金融股、本業虧損或營益率過低、獲利主要來自業外、單季獲利暴增（可能為景氣高峰或一次性收益）、成交量過低的股票。</p>
+  <p>財報檢查：雲端每個交易日收盤後，從公開資訊觀測站讀取估值低於中性價與 PTT 熱門股的現金流量表（間接法），以「處分、公允價值評價、減損」等調整項推估一次性損益，並扣除後重算估值。點任一列可展開明細與完整財報連結。釘選與設定只存在這支手機或這台電腦的瀏覽器。</p>
+  <p>這是依固定公式的機械篩選，未納入產業前景與公司個別事件，一次性損益為依科目名稱推估，不構成投資建議。</p>
+</div></footer>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const num=s=>{const v=parseFloat(String(s??'').replace(/,/g,''));return isFinite(v)?v:null};
+const fx=(v,d=2)=>v==null||!isFinite(v)?'':v.toFixed(d);
+
+let CF={},DATA=null;
+const DEF={peP:10,pbP:0.65,peN:12,pbN:0.9,peO:15,pbO:1.2,minOpm:3,maxNo:50,surge:2,minTv:20,exInd:true,minCfq:0.5,maxOt:30};
+const LAB={peP:'悲觀 本益比',pbP:'悲觀 淨值比',peN:'中性 本益比',pbN:'中性 淨值比',peO:'樂觀 本益比',pbO:'樂觀 淨值比',minOpm:'精選：營益率至少 %',maxNo:'精選：業外佔稅前低於 %',surge:'精選：單季 EPS 暴增倍數上限',minTv:'精選：日成交至少（百萬元）',exInd:'精選：排除營建、金融',minCfq:'財報檢查：營業現金流／稅前淨利至少',maxOt:'財報檢查：一次性收益佔稅前低於 %'};
+let C={...DEF};
+try{Object.assign(C,JSON.parse(localStorage.getItem('kcs_cfg')||'{}'))}catch(e){}
+let RAW=null,ROWS=[],view='pick',sortK='disc',sortD=1,prevPick=new Set();
+try{prevPick=new Set(JSON.parse(localStorage.getItem('kcs_prev')||'[]'))}catch(e){}
+
+$('cfg').innerHTML=Object.keys(DEF).map(k=>typeof DEF[k]==='boolean'
+ ?`<label class="chk"><input type="checkbox" id="c_${k}" ${C[k]?'checked':''}>${LAB[k]}</label>`
+ :`<label>${LAB[k]}<input type="number" step="any" id="c_${k}" value="${C[k]}"></label>`).join('');
+$('cfg').addEventListener('input',()=>{
+ for(const k in DEF){const el=$('c_'+k);C[k]=typeof DEF[k]==='boolean'?el.checked:(num(el.value)??DEF[k])}
+ try{localStorage.setItem('kcs_cfg',JSON.stringify(C))}catch(e){}
+ if(RAW)compute();
+});
+
+const COLS=[
+ ['code','代號','l'],['ltS','燈號','l'],['name','名稱','l'],['mkt','市場','l'],['ind','產業','l'],
+ ['close','收盤'],['chgPct','漲跌%'],['fy','估全年EPS'],['pess','悲觀價'],['neu','中性價'],['opt','樂觀價'],
+ ['disc','相對中性'],['coreOpm','本業營益率%'],['noShare','業外佔比%'],['cfq','現金流/稅前'],['otShare','一次性佔比%'],['adjNeu','調整後中性價'],['chk','財報檢查','l'],['hot','PTT討論'],['tv','成交(百萬)']
+];
+$('hd').innerHTML=COLS.map(([k,t,c])=>`<th class="${c||''}" data-k="${k}">${t}</th>`).join('');
+$('hd').addEventListener('click',e=>{const k=e.target.dataset.k;if(!k)return;sortD=sortK===k?-sortD:1;sortK=k;render()});
+$('views').addEventListener('click',e=>{const v=e.target.dataset.v;if(!v)return;view=v;if(v==='hot'){sortK='hot';sortD=-1}for(const b of $('views').children)b.classList.toggle('on',b.dataset.v===v);render()});
+for(const id of ['mkt','ind','q'])$(id).addEventListener('input',render);
+
+
+const clean=s=>String(s||'').replace(/[\s\u3000]/g,'');
+const cfKey=r=>`${r.code}_${r.yr}_${r.qn}`;
+function cfEval(r){
+ const c=CF[cfKey(r)];
+ if(!c||c.err)return {...r,chk:c?.err?'查詢失敗':''};
+ const pt=c.pretax;
+ const otShare=pt>0?c.oneTime/pt*100:null;
+ const ratio=pt>0?Math.max(-1,Math.min(1.5,(pt-c.oneTime)/pt)):1;
+ const adjFy=r.fy*ratio;
+ const adjPess=Math.max(C.peP*adjFy,C.pbP*r.bv),adjNeu=Math.max(C.peN*adjFy,C.pbN*r.bv),adjOpt=Math.max(C.peO*adjFy,C.pbO*r.bv);
+ const cfq=pt>0&&c.ocf!=null?c.ocf/pt:null;
+ const flags=[];
+ if(c.ocf!=null&&c.ocf<0)flags.push('營業現金流為負');
+ else if(cfq!=null&&cfq<C.minCfq)flags.push('現金流偏弱');
+ if(otShare!=null&&otShare>=C.maxOt)flags.push(`一次性收益佔 ${otShare.toFixed(0)}%`);
+ if(r.close>=adjPess)flags.push('扣除一次性後不便宜');
+ return {...r,cf:c,otShare,adjFy,adjPess,adjNeu,adjOpt,cfq,flags,cfOk:!flags.length,chk:flags.length?flags.join('、'):'通過'};
+}
+
+const LT={g:'綠燈',y:'黃燈',r:'紅燈'};
+function lightOf(r){
+ const good=[],warn=[],bad=[];
+ if(r.fy<=0)bad.push('估計全年虧損');
+ if(r.coreOpm!=null&&r.coreOpm<0)bad.push('本業虧損');
+ else if(r.coreOpm!=null&&r.coreOpm<C.minOpm)warn.push(`本業營益率僅 ${fx(r.coreOpm,1)}%`);
+ else if(r.coreOpm!=null)good.push(`本業營益率 ${fx(r.coreOpm,1)}%`);
+ let P=r.pess,N=r.neu,O=r.opt;
+ if(r.cf){
+  P=r.adjPess;N=r.adjNeu;O=r.adjOpt;
+  if(r.cf.ocf!=null&&r.cf.ocf<0)bad.push('營業現金流為負');
+  else if(r.cfq!=null&&r.cfq<C.minCfq)warn.push(`現金流／稅前僅 ${fx(r.cfq,2)}`);
+  else if(r.cfq!=null)good.push(`現金流／稅前 ${fx(r.cfq,2)}`);
+  if(r.otShare!=null&&r.otShare>=50)bad.push(`一次性收益佔 ${fx(r.otShare,0)}%`);
+  else if(r.otShare!=null&&r.otShare>=C.maxOt)warn.push(`一次性收益佔 ${fx(r.otShare,0)}%`);
+  else good.push('一次性收益比重低');
+ }else warn.push('財報（現金流、一次性損益）尚未檢查');
+ const tag=r.cf?'（扣除一次性後）':'';
+ if(r.fy>0){
+  if(r.close<P)good.push(`股價低於悲觀價${tag} ${fx(P,1)}`);
+  else if(r.close<N)warn.push(`股價介於悲觀與中性價${tag}`);
+  else if(r.close<O)warn.push(`股價高於中性價${tag} ${fx(N,1)}`);
+  else bad.push(`股價高於樂觀價${tag} ${fx(O,1)}`);
+ }
+ if(r.noShare!=null&&r.noShare>=C.maxNo)warn.push(`業外佔稅前 ${fx(r.noShare,0)}%`);
+ if(r.surge>C.surge&&isFinite(r.surge))warn.push('今年單季獲利遠高於去年同期，可能是景氣高峰');
+ if((r.tv||0)<C.minTv)warn.push('成交量低，買賣不易');
+ const lt=bad.length?'r':(!warn.length&&r.cf&&r.close<P)?'g':'y';
+ return {...r,lt,ltS:{g:0,y:1,r:2}[lt],ltGood:good,ltWarn:warn,ltBad:bad};
+}
+const dot=r=>`<span class="lt lt-${r.lt}" title="${esc(LT[r.lt]+'：'+([...r.ltBad,...r.ltWarn].join('、')||'各項條件皆通過'))}"></span>`;
+function compute(){
+ const base=DATA.rows;
+ ROWS=base.map(r=>{
+  const pess=Math.max(C.peP*r.fy,C.pbP*r.bv),neu=Math.max(C.peN*r.fy,C.pbN*r.bv),opt=Math.max(C.peO*r.fy,C.pbO*r.bv);
+  const pos=r.fy>0;
+  const lp=pos&&r.close<pess,ln=pos&&r.close<neu;
+  const pick=lp&&r.coreOpm!=null&&r.coreOpm>=C.minOpm&&r.noShare!=null&&r.noShare<C.maxNo&&r.surge<=C.surge&&(r.tv||0)>=C.minTv&&!(C.exInd&&/建材|營建|金融/.test(r.ind));
+  return lightOf(cfEval({...r,pess,neu,opt,disc:(r.close/neu-1)*100,lp,ln,pick,hot:HOT[r.code]?.n||0,pin:!!PINS[r.code]}));
+ });
+ const pk=ROWS.filter(r=>r.pick);
+ $('sPick').textContent=pk.length;$('sPess').textContent=ROWS.filter(r=>r.lp).length;$('sNeu').textContent=ROWS.filter(r=>r.ln).length;
+ const inds=[...new Set(ROWS.map(r=>r.ind))].filter(Boolean).sort();
+ const cur=$('ind').value;
+ $('ind').innerHTML='<option value="">全部產業</option>'+inds.map(i=>`<option ${i===cur?'selected':''}>${esc(i)}</option>`).join('');
+ render();panels();
+}
+
+const OPEN=new Set();
+const yi=v=>v==null?'–':(v/1e5).toFixed(2)+' 億';
+function ltBlock(r){
+ const li=(a,c)=>a.map(x=>`<li class="${c}">${esc(x)}</li>`).join('');
+ return `<div><b>${dot(r)}${LT[r.lt]}判斷依據</b><ul>${li(r.ltBad,'warn')}${li(r.ltWarn,'mid')}${li(r.ltGood,'disc')}</ul></div>`;
+}
+function detailInner(r){
+ const c=r.cf,yr=(parseInt(r.yr)||0)+1911;
+ const links=`<a href="https://mopsov.twse.com.tw/server-java/t164sb01?step=1&CO_ID=${encodeURIComponent(r.code)}&SYEAR=${yr}&SSEASON=${encodeURIComponent(r.qn)}&REPORT_ID=C" target="_blank" rel="noopener">完整財報（XBRL）</a>　<a href="https://mops.twse.com.tw/mops/#/web/t164sb05" target="_blank" rel="noopener">公開資訊觀測站現金流量表</a>`;
+ if(!c)return `<div class="dg">${ltBlock(r)}<div>雲端每天只檢查「低於中性價」與 PTT 熱門股的現金流量表，這檔不在範圍內。<p>${links}</p></div></div>`;
+ const it=c.items.length?c.items.map(([n,v])=>`<li>${esc(n)}：<b class="${v>0?'disc':'warn'}">${v>0?'+':''}${yi(v)}</b></li>`).join(''):'<li>無明顯處分、評價或減損項目</li>';
+ return `<div class="dg">
+  <div><b>現金流量（${esc(r.yr)} 年前 ${esc(r.qn)} 季累計）</b><ul>
+   <li>營業現金流：${yi(c.ocf)}（去年同期 ${yi(c.ocfPrev)}）</li>
+   <li>資本支出：${yi(c.capex)}　自由現金流：${yi(c.fcf)}</li>
+   <li>稅前淨利：${yi(c.pretax)}　現金流／稅前：${fx(r.cfq,2)}</li></ul></div>
+  <div><b>可能的一次性損益（＋為收益）合計 ${yi(c.oneTime)}</b><ul>${it}</ul>
+   ${r.opOther?`<p class="note">營業利益內含「其他收益及費損」${yi(r.opOther)}，常見為處分資產或匯兌。</p>`:''}</div>
+  ${ltBlock(r)}
+  <div><b>調整後估值</b><ul><li>扣除一次性後全年 EPS：${fx(r.adjFy)}（原估 ${fx(r.fy)}）</li>
+   <li>悲觀 ${fx(r.adjPess,1)}／中性 ${fx(r.adjNeu,1)}</li></ul><p>${links}</p></div>
+ </div>`;
+}
+const detail=r=>`<tr class="det"><td colspan="${COLS.length}">${detailInner(r)}</td></tr>`;
+$('tb').addEventListener('click',async e=>{
+ const pb=e.target.closest('button.pin');if(pb){togglePin(pb.dataset.c);return}
+ if(e.target.closest('a'))return;
+ const tr=e.target.closest('tr.row');if(!tr)return;
+ const c=tr.dataset.c;OPEN.has(c)?OPEN.delete(c):OPEN.add(c);render();
+});
+let PINS={};try{PINS=JSON.parse(localStorage.getItem('kcs_pins')||'{}')}catch(e){}
+let HOT={},HOTMETA='',STAMP='';
+function togglePin(code){
+ const r=ROWS.find(x=>x.code===code);if(!r)return;
+ if(PINS[code])delete PINS[code];else PINS[code]={d:new Date().toLocaleDateString('zh-TW'),p:r.close};
+ try{localStorage.setItem('kcs_pins',JSON.stringify(PINS))}catch(e){}
+ compute();
+}
+const stateOf=r=>r.pick?'精選':r.lp?'低於悲觀':r.ln?'低於中性':r.fy>0?'高於中性':'虧損';
+function jump(code){$('q').value=code;view='all';for(const b of $('views').children)b.classList.toggle('on',b.dataset.v==='all');OPEN.add(code);render();$('q').scrollIntoView({behavior:'smooth',block:'start'})}
+function panels(){
+ const c=ROWS.filter(r=>r.lt==='g').sort((a,b)=>a.close/a.adjNeu-b.close/b.adjNeu);
+ const fill=ROWS.filter(r=>r.pick&&!r.cf&&r.lt!=='r').sort((a,b)=>a.disc-b.disc);
+ const top=[...c,...fill].slice(0,5);
+ let hist={};try{hist=JSON.parse(localStorage.getItem('kcs_tophist')||'{}')}catch(e){}
+ if(STAMP&&top.length){hist[STAMP]=top.map(r=>r.code);const ks=Object.keys(hist).sort().slice(-10);hist=Object.fromEntries(ks.map(k=>[k,hist[k]]));try{localStorage.setItem('kcs_tophist',JSON.stringify(hist))}catch(e){}}
+ const days=code=>Object.values(hist).filter(a=>a.includes(code)).length,nh=Object.keys(hist).length;
+ $('top').innerHTML=top.map(r=>{const d=r.cf?(r.close/r.adjNeu-1)*100:r.disc;
+  return `<li data-c="${esc(r.code)}"><b>${dot(r)}${esc(r.code)} ${esc(r.name)}</b><span class="r">${fx(r.close)}</span>
+  <span class="s">${r.cf?`調整後中性 ${fx(r.adjNeu,1)}（${fx(d,0)}%）・現金流/稅前 ${fx(r.cfq,2)}・一次性 ${fx(r.otShare,0)}%`:`中性 ${fx(r.neu,1)}（${fx(d,0)}%）・財報尚未檢查`}・近 ${nh} 次上榜 ${days(r.code)} 次</span></li>`}).join('')||'<li><span class="s">尚無符合條件的股票</span></li>';
+ const ks=Object.keys(hist).sort(),prevK=ks.filter(k=>k!==STAMP).pop();
+ $('topNote').textContent=prevK?`上一次（${roc(prevK)}）：${hist[prevK].map(c=>{const r=ROWS.find(x=>x.code===c);return r?r.name:c}).join('、')}`:'';
+ const hs=ROWS.filter(r=>r.hot>0).sort((a,b)=>HOT[b.code].n-HOT[a.code].n||HOT[b.code].push-HOT[a.code].push).slice(0,12);
+ $('hotL').innerHTML=hs.map(r=>{const h=HOT[r.code],t=h.titles[0];
+  return `<li data-c="${esc(r.code)}"><b>${dot(r)}${esc(r.code)} ${esc(r.name)}</b><span class="r">${h.n} 篇・${h.push} 推</span>
+  <span class="s">${esc(stateOf(r))}${t&&t.u?`・<a href="${esc(t.u)}" target="_blank" rel="noopener">${esc(t.t)}</a>`:''}</span></li>`}).join('');
+ if(HOTMETA)$('hotNote').textContent=HOTMETA;
+ const ps=ROWS.filter(r=>r.pin);
+ $('pins').innerHTML=ps.length?ps.map(r=>{const p=PINS[r.code],since=p.p?(r.close/p.p-1)*100:null;
+  return `<div class="pk" data-c="${esc(r.code)}"><b>${dot(r)}${esc(r.code)} ${esc(r.name)}</b><span>${fx(r.close)} <span class="${r.chgPct>0?'pos':r.chgPct<0?'neg':''}">${fx(r.chgPct,2)}%</span></span><button data-u="${esc(r.code)}">取消</button>
+  <span class="s">${esc(p.d)} 釘選 ${fx(p.p)}，至今 <b class="${since>0?'pos':since<0?'neg':''}">${fx(since,1)}%</b>・${esc(stateOf(r))}・中性 ${fx(r.neu,1)}${r.cf?`・調整後中性 ${fx(r.adjNeu,1)}`:''}・${esc(r.chk||'財報未檢查')}</span></div>`}).join(''):'<p class="note">還沒有釘選的股票。</p>';
+}
+for(const id of ['top','hotL','pins'])$(id).addEventListener('click',e=>{
+ if(e.target.closest('a'))return;
+ const u=e.target.closest('button[data-u]');if(u){togglePin(u.dataset.u);return}
+ const it=e.target.closest('[data-c]');if(it)jump(it.dataset.c);
+});
+let shown=[];
+const card=r=>`<div class="cd${OPEN.has(r.code)?' open':''}" data-c="${esc(r.code)}">
+ <div class="c1"><button class="pin ${r.pin?'pinned':''}" data-c="${esc(r.code)}" aria-label="釘選">${r.pin?'★':'☆'}</button><b>${dot(r)}${esc(r.code)} ${esc(r.name)}</b><span class="cp">${fx(r.close)} <small class="${r.chgPct>0?'pos':r.chgPct<0?'neg':''}">${fx(r.chgPct,2)}%</small></span></div>
+ <div class="c2"><span>${LT[r.lt]}</span><span>中性 ${fx(r.neu,1)}（<b class="${r.disc<0?'disc':''}">${fx(r.disc,0)}%</b>）</span>${r.cf?`<span>調整後中性 ${fx(r.adjNeu,1)}</span>`:''}${r.hot?`<span>PTT ${r.hot} 篇</span>`:''}</div>
+ <div class="c3">${esc(r.ind)}・${esc(r.mkt)}・${esc(r.chk||'財報未檢查')}</div>
+ ${OPEN.has(r.code)?`<div class="cdd">${detailInner(r)}</div>`:''}
+</div>`;
+$('cards').addEventListener('click',e=>{
+ if(e.target.closest('a'))return;
+ const pb=e.target.closest('button.pin');if(pb){togglePin(pb.dataset.c);return}
+ const cd=e.target.closest('.cd');if(!cd||e.target.closest('.cdd'))return;
+ const c=cd.dataset.c;OPEN.has(c)?OPEN.delete(c):OPEN.add(c);render();
+});
+let rz;addEventListener('resize',()=>{clearTimeout(rz);rz=setTimeout(render,200)});
+function render(){
+ if(!ROWS.length)return;
+ const m=$('mkt').value,ind=$('ind').value,q=$('q').value.trim();
+ let rs=ROWS.filter(r=>view==='all'||(view==='pick'?r.pick:view==='pess'?r.lp:view==='ok'?r.cfOk:view==='green'?r.lt==='g':view==='hot'?r.hot>0:view==='pin'?r.pin:r.ln));
+ if(m)rs=rs.filter(r=>r.mkt===m);
+ if(ind)rs=rs.filter(r=>r.ind===ind);
+ if(q)rs=rs.filter(r=>r.code.includes(q)||r.name.includes(q));
+ rs.sort((a,b)=>{const x=a[sortK],y=b[sortK];if(x==null)return 1;if(y==null)return -1;return (typeof x==='string'?x.localeCompare(y):x-y)*sortD});
+ shown=rs;
+ const mob=matchMedia('(max-width:760px)').matches;
+ const lim=mob?200:600,vis=rs.slice(0,lim);
+ $('cards').innerHTML=mob?vis.map(card).join(''):'';
+ $('tbox').style.display=mob?'none':'';
+ $('tb').innerHTML=vis.map(r=>`<tr data-c="${esc(r.code)}" class="row">
+  <td class="l code"><button class="pin ${r.pin?'pinned':''}" data-c="${esc(r.code)}" aria-label="釘選">${r.pin?'★':'☆'}</button>${esc(r.code)}</td>
+  <td class="l">${dot(r)}${LT[r.lt]}</td>
+  <td class="l">${esc(r.name)}${view==='pick'&&prevPick.size&&!prevPick.has(r.code)?'<span class="tag">新進</span>':''}</td>
+  <td class="l">${esc(r.mkt)}</td><td class="l">${esc(r.ind)}</td>
+  <td>${fx(r.close)}</td><td class="${r.chgPct>0?'pos':r.chgPct<0?'neg':''}">${fx(r.chgPct,2)}</td><td class="${r.fy<=0?'warn':''}">${fx(r.fy)}</td>
+  <td>${fx(r.pess,1)}</td><td>${fx(r.neu,1)}</td><td>${fx(r.opt,1)}</td>
+  <td class="${r.disc<0?'disc':''}">${fx(r.disc,0)}%</td>
+  <td class="${r.coreOpm!=null&&r.coreOpm<0?'warn':''}" title="營業利益率 ${fx(r.opm,1)}%（已扣除營業內其他收益及費損）">${fx(r.coreOpm,1)}</td>
+  <td class="${r.noShare!=null&&r.noShare>=50?'warn':''}">${fx(r.noShare,0)}</td>
+  <td class="${r.cfq!=null&&r.cfq<C.minCfq?'warn':''}">${fx(r.cfq,2)}</td>
+  <td class="${r.otShare!=null&&r.otShare>=C.maxOt?'warn':''}">${fx(r.otShare,0)}</td>
+  <td>${fx(r.adjNeu,1)}</td>
+  <td class="l ${r.cfOk?'disc':r.chk?'warn':''}">${esc(r.chk||'未檢查')}</td>
+  <td>${r.hot||''}</td>
+  <td>${fx(r.tv,0)}</td></tr>${OPEN.has(r.code)?detail(r):''}`).join('');
+ $('cnt').textContent=`共 ${rs.length} 檔`;
+ $('more').textContent=rs.length>lim?`只顯示前 ${lim} 筆，請用搜尋或產業縮小範圍。`:'';
+ if(mob)return;
+ for(const th of $('hd').children)th.textContent=COLS.find(c=>c[0]===th.dataset.k)[1]+(th.dataset.k===sortK?(sortD>0?' ↑':' ↓'):'');
+}
+
+$('copy').addEventListener('click',async()=>{
+ const head='代號,燈號,名稱,市場,產業,收盤,估全年EPS,悲觀價,中性價,樂觀價,相對中性%,本業營益率%,業外佔比%,現金流/稅前,一次性佔比%,調整後中性價,財報檢查,成交百萬';
+ const body=shown.map(r=>[r.code,LT[r.lt],r.name,r.mkt,r.ind,r.close,fx(r.fy),fx(r.pess,1),fx(r.neu,1),fx(r.opt,1),fx(r.disc,0),fx(r.coreOpm,1),fx(r.noShare,0),fx(r.cfq,2),fx(r.otShare,0),fx(r.adjNeu,1),(r.chk||'未檢查').replace(/,/g,' '),fx(r.tv,0)].join(',')).join('\n');
+ try{await navigator.clipboard.writeText(head+'\n'+body);status(`已複製 ${shown.length} 筆，可直接貼到 Excel。`)}catch(e){status('複製失敗：'+e.message)}
+});
+
+const status=t=>$('status').textContent=t;
+const roc=d=>d&&d.length>=7?`${d.slice(0,3)}/${d.slice(3,5)}/${d.slice(5,7)}`:'';
+
+let busy=false;
+async function load(){
+ if(busy)return;busy=true;$('refresh').disabled=true;status('讀取最新資料…');
+ try{
+  const r=await fetch('data/latest.json?t='+Date.now(),{cache:'no-store'});
+  if(!r.ok)throw new Error('HTTP '+r.status);
+  DATA=await r.json();
+  CF=DATA.cf||{};HOT=DATA.hot||{};HOTMETA=DATA.meta.hotMeta||'';
+  const m=DATA.meta;
+  $('dates').textContent=`收盤價：上市 ${roc(m.twDate)}、上櫃 ${roc(m.tpDate)}｜財報：${m.reportYear} 年第 ${m.reportSeason} 季累計`;
+  STAMP=String(m.twDate||'');
+  RAW=true;compute();
+  const pk=ROWS.filter(r=>r.pick).map(r=>r.code);
+  try{
+   const last=localStorage.getItem('kcs_stamp');
+   if(last!==STAMP){localStorage.setItem('kcs_prev',localStorage.getItem('kcs_cur')||'[]');localStorage.setItem('kcs_cur',JSON.stringify(pk));localStorage.setItem('kcs_stamp',STAMP);prevPick=new Set(JSON.parse(localStorage.getItem('kcs_prev')))}
+  }catch(e){}
+  render();panels();
+  status(`資料更新於 ${m.generatedAt}（每個交易日收盤後自動更新）`);
+  $('gate').style.display='none';$('main').style.display='block';
+ }catch(e){status('讀取失敗：'+e.message+'。請稍後再試。')}
+ finally{busy=false;$('refresh').disabled=false}
+}
+function gate(t,p,btn){$('gate').style.display='block';$('main').style.display='none';$('gateT').textContent=t;$('gateP').textContent=p;$('gateB').innerHTML='';if(btn)$('gateB').appendChild(btn)}
+
+
+$('refresh').addEventListener('click',()=>load());
+gate('讀取資料中…','',null);
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+load();
+}
+</script>
+</body>
+</html>
